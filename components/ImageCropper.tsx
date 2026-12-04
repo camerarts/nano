@@ -13,12 +13,17 @@ interface ImageCropperProps {
   preserveAspect?: boolean;
   /** 保留比例时，显示框允许的最大高度（px）；超出则等比缩小显示，不影响导出比例 */
   maxPreviewHeight?: number;
+  /** true = 本框除了图片外，还允许直接拖拽/选择上传视频（与图片二选一，互斥） */
+  allowVideo?: boolean;
 }
 
 export interface ImageCropperRef {
   /** format: jpeg(默认，高质量 0.95) / png(无损，用于再合成时避免二次损失) */
   getResult: (format?: 'jpeg' | 'png') => Promise<string | null>;
   setImage: (dataUrl: string) => void;
+  /** 当前已上传的视频（data URL 或远程地址），没有则为 null */
+  getVideo: () => string | null;
+  setVideo: (dataUrl: string) => void;
 }
 
 export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({ 
@@ -30,9 +35,11 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
   canvasHeight = 720,
   aspectClass = "aspect-[8/9]",
   preserveAspect = false,
-  maxPreviewHeight
+  maxPreviewHeight,
+  allowVideo = false
 }, ref) => {
   const [imageSrc, setImageSrc] = useState<string | null>(null);
+  const [videoSrc, setVideoSrc] = useState<string | null>(null);
   const [scale, setScale] = useState(1);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -114,12 +121,26 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
     },
     setImage: (dataUrl: string) => {
         handleNewImage(dataUrl);
+    },
+    getVideo: () => videoSrc,
+    setVideo: (dataUrl: string) => {
+        handleNewVideo(dataUrl);
     }
   }));
 
   const handleNewImage = (src: string) => {
       setImageSrc(src);
+      setVideoSrc(null); // 图片与视频互斥，上传图片时清掉已有视频
       setNaturalSize(null); // 等 onLoad 拿到新图的自然宽高
+      setScale(1);
+      setPosition({ x: 0, y: 0 });
+      if (onImageChange) onImageChange(true);
+  };
+
+  const handleNewVideo = (src: string) => {
+      setVideoSrc(src);
+      setImageSrc(null); // 视频与图片互斥
+      setNaturalSize(null);
       setScale(1);
       setPosition({ x: 0, y: 0 });
       if (onImageChange) onImageChange(true);
@@ -127,7 +148,14 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
 
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
+    if (!file) return;
+    if (allowVideo && file.type.startsWith('video/')) {
+      const reader = new FileReader();
+      reader.onload = (evt) => handleNewVideo(evt.target?.result as string);
+      reader.readAsDataURL(file);
+      return;
+    }
+    if (file.type.startsWith('image/')) {
       const reader = new FileReader();
       reader.onload = (evt) => handleNewImage(evt.target?.result as string);
       reader.readAsDataURL(file);
@@ -183,8 +211,17 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
     const dt = e.dataTransfer;
     if (!dt) return;
 
-    // 1) 本地图片文件（最常见）
+    // 1) 本地文件：视频优先判断（仅当本框允许视频），否则按图片处理
     const files: File[] = dt.files ? Array.from(dt.files) : [];
+    if (allowVideo) {
+      const videoFile = files.find(f => f.type.startsWith('video/'));
+      if (videoFile) {
+        const reader = new FileReader();
+        reader.onload = (evt) => handleNewVideo(evt.target?.result as string);
+        reader.readAsDataURL(videoFile);
+        return;
+      }
+    }
     const file = files.find(f => f.type.startsWith('image/'));
     if (file) {
       const reader = new FileReader();
@@ -327,9 +364,9 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
             onClick={(e) => { e.stopPropagation(); if(onClick) onClick(); }}
         >
             <span className={`text-[10px] font-bold uppercase ${isActive ? 'text-black' : 'text-gray-500'}`}>{label}</span>
-            {imageSrc && (
+            {(imageSrc || videoSrc) && (
                 <button 
-                  onClick={(e) => { e.stopPropagation(); setImageSrc(null); setNaturalSize(null); if (onImageChange) onImageChange(false); }}
+                  onClick={(e) => { e.stopPropagation(); setImageSrc(null); setVideoSrc(null); setNaturalSize(null); if (onImageChange) onImageChange(false); }}
                   className="text-xs flex items-center gap-1 text-red-500 hover:text-white hover:bg-red-500 px-1 rounded"
                 >
                     <X size={12}/>
@@ -340,11 +377,11 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
         <div 
             ref={containerRef}
             tabIndex={0}
-            className={`w-full ${preserveAspect && naturalSize ? '' : aspectClass} border-2 border-dashed relative overflow-hidden outline-none transition-[border-color,background-color] duration-150 ${isDragOver ? 'border-solid border-blue-500 bg-blue-50 ring-2 ring-blue-300' : isActive ? 'border-green-500 ring-2 ring-green-200 bg-gray-50' : 'border-black bg-gray-50 focus:border-banana-yellow'} ${!imageSrc && !isDragOver ? 'cursor-pointer hover:bg-yellow-50' : ''}`}
+            className={`w-full ${preserveAspect && naturalSize ? '' : aspectClass} border-2 border-dashed relative overflow-hidden outline-none transition-[border-color,background-color] duration-150 ${isDragOver ? 'border-solid border-blue-500 bg-blue-50 ring-2 ring-blue-300' : isActive ? 'border-green-500 ring-2 ring-green-200 bg-gray-50' : 'border-black bg-gray-50 focus:border-banana-yellow'} ${!imageSrc && !videoSrc && !isDragOver ? 'cursor-pointer hover:bg-yellow-50' : ''}`}
             style={getBoxStyle()}
             onClick={(e) => { 
                 if(onClick) onClick();
-                if(!imageSrc) fileInputRef.current?.click();
+                if(!imageSrc && !videoSrc) fileInputRef.current?.click();
             }}
             onDragEnter={handleDragEnter}
             onDragOver={handleDragOver}
@@ -359,23 +396,32 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
             <input 
                 ref={fileInputRef}
                 type="file" 
-                accept="image/*" 
+                accept={allowVideo ? "image/*,video/*" : "image/*"} 
                 onChange={handleUpload} 
                 className="hidden" 
             />
 
-            {!imageSrc ? (
+            {!imageSrc && !videoSrc ? (
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-gray-400 pointer-events-none">
                     <Upload size={24} className={`mb-2 ${isActive ? 'text-green-500' : ''}`}/>
                     <span className={`text-xs font-bold ${isActive ? 'text-green-600' : ''}`}>Click to Upload</span>
                     <span className="text-[10px]">or Paste (Ctrl+V)</span>
-                    <span className="text-[10px]">or Drop image here</span>
+                    <span className="text-[10px]">{allowVideo ? 'or Drop image/video here' : 'or Drop image here'}</span>
                 </div>
+            ) : videoSrc ? (
+                <video
+                    src={videoSrc}
+                    controls
+                    muted
+                    loop
+                    playsInline
+                    className="absolute inset-0 w-full h-full object-contain bg-black"
+                />
             ) : (
                 <>
                     <img 
                         ref={imgRef}
-                        src={imageSrc} 
+                        src={imageSrc as string} 
                         alt="Crop Preview" 
                         draggable={false}
                         // Removed crossOrigin to fix preview visibility. 
@@ -400,7 +446,7 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
                 </>
             )}
 
-            {/* 拖拽悬停提示：松手即替换当前图片 */}
+            {/* 拖拽悬停提示：松手即替换当前图片/视频 */}
             {isDragOver && (
                 <div className="absolute inset-0 z-20 bg-blue-500/85 text-white flex flex-col items-center justify-center gap-1 pointer-events-none">
                     <Upload size={22} />

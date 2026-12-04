@@ -45,7 +45,24 @@ const LABELS = {
 
 export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit, onLike, onImageClick, lang }) => {
   const [copied, setCopied] = React.useState(false);
+  const videoRef = React.useRef<HTMLVideoElement>(null);
   const t = LABELS[lang];
+
+  const handleVideoEnter = () => {
+    const v = videoRef.current;
+    if (v) {
+      v.currentTime = 0;
+      void v.play().catch(() => {});
+    }
+  };
+
+  const handleVideoLeave = () => {
+    const v = videoRef.current;
+    if (v) {
+      v.pause();
+      v.currentTime = 0;
+    }
+  };
 
   const handleCopy = () => {
     navigator.clipboard.writeText(prompt.content);
@@ -134,7 +151,23 @@ export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit,
       {/* Image / Content Area */}
       <div className="p-2 md:p-4 flex-grow flex flex-col gap-2 md:gap-4">
         
-        {prompt.imageUrl && (
+        {prompt.videoUrl ? (
+          <div
+            className="w-full border-2 border-black overflow-hidden bg-gray-100 relative group cursor-pointer shadow-sm"
+            onMouseEnter={handleVideoEnter}
+            onMouseLeave={handleVideoLeave}
+          >
+             <video
+               ref={videoRef}
+               src={prompt.videoUrl}
+               muted
+               loop
+               playsInline
+               preload="metadata"
+               className="block w-full h-auto"
+             />
+          </div>
+        ) : prompt.imageUrl && (
           <div 
             className="w-full border-2 border-black overflow-hidden bg-gray-100 relative group cursor-zoom-in shadow-sm"
             onClick={() => onImageClick && onImageClick(prompt.imageUrl!)}

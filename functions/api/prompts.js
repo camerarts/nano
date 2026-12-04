@@ -83,6 +83,25 @@ export async function onRequestPost(context) {
       data.imageUrl = `${cleanDomain}/${fileName}`;
     }
 
+    // Video Handling
+    // If videoUrl is base64 (new upload), upload to R2 (KV 单值有 25MB 限制，视频必须走 R2)
+    if (data.videoUrl && data.videoUrl.startsWith("data:")) {
+      const match = /^data:(video\/[a-zA-Z0-9.+-]+);base64,/.exec(data.videoUrl);
+      const mimeType = match ? match[1] : 'video/mp4';
+      const ext = mimeType.split('/')[1] || 'mp4';
+      const base64Data = data.videoUrl.split(',')[1];
+      const binaryData = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
+      const fileName = `videos/${data.id}-${Date.now()}.${ext}`;
+
+      await env.NANO_BUCKET.put(fileName, binaryData, {
+        httpMetadata: { contentType: mimeType },
+      });
+
+      const r2Domain = env.PUBLIC_R2_DOMAIN || "";
+      const cleanDomain = r2Domain.endsWith('/') ? r2Domain.slice(0, -1) : r2Domain;
+      data.videoUrl = `${cleanDomain}/${fileName}`;
+    }
+
     // Clean up sensitive/temp fields before storage
     delete data.authPassword;
 

@@ -182,6 +182,7 @@ const App: React.FC = () => {
   const [editFormTitle, setEditFormTitle] = useState('');
   const [editFormContent, setEditFormContent] = useState('');
   const [editFormImage, setEditFormImage] = useState('');
+  const [editFormVideo, setEditFormVideo] = useState('');
   const [editFormDate, setEditFormDate] = useState('');
   const [editFormRating, setEditFormRating] = useState(0);
   const [editFormAuthor, setEditFormAuthor] = useState('');
@@ -267,16 +268,20 @@ const App: React.FC = () => {
     fetchPrompts();
   }, [sessionPassword]);
 
-  // Load image into single cropper when in single mode and modal is open
+  // Load image/video into single cropper when in single mode and modal is open
   useEffect(() => {
     if ((modalType === 'EDIT' || modalType === 'SUBMIT') && imageMode === 'single') {
         // We rely on the ImageCropper's internal ResizeObserver to handle layout.
-        // We just need to ensure the image data is passed.
-        if (singleCropRef.current && editFormImage) {
-            singleCropRef.current.setImage(editFormImage);
+        // We just need to ensure the image/video data is passed.
+        if (singleCropRef.current) {
+            if (editFormVideo) {
+                singleCropRef.current.setVideo(editFormVideo);
+            } else if (editFormImage) {
+                singleCropRef.current.setImage(editFormImage);
+            }
         }
     }
-  }, [modalType, imageMode, editingPrompt, editFormImage]);
+  }, [modalType, imageMode, editingPrompt, editFormImage, editFormVideo]);
 
   // Derived State
   const pendingPrompts = useMemo(() => prompts.filter(p => p.status === 'pending'), [prompts]);
@@ -388,6 +393,7 @@ const App: React.FC = () => {
     setEditFormTitle(prompt.title);
     setEditFormContent(prompt.content);
     setEditFormImage(prompt.imageUrl || '');
+    setEditFormVideo(prompt.videoUrl || '');
     setEditFormRating(prompt.rating || 0);
     setEditFormAuthor(prompt.author || '');
     setEditFormStatus(prompt.status || 'approved');
@@ -442,16 +448,24 @@ const App: React.FC = () => {
     setIsSaving(true);
 
     let finalImageUrl = editFormImage;
+    let finalVideoUrl = editFormVideo;
     if (imageMode === 'single' && singleCropRef.current) {
-        // Capture the cropped result from the single image cropper
-        try {
-            const cropped = await singleCropRef.current.getResult();
-            // If cropped is null (e.g. tainted canvas/CORS), keep original image
-            if (cropped) {
-                finalImageUrl = cropped;
+        // 单图模式下，视频与图片二选一：当前裁剪框里有视频就走视频，没有就走图片裁剪结果
+        const video = singleCropRef.current.getVideo();
+        if (video) {
+            finalVideoUrl = video;
+            finalImageUrl = '';
+        } else {
+            finalVideoUrl = '';
+            try {
+                const cropped = await singleCropRef.current.getResult();
+                // If cropped is null (e.g. tainted canvas/CORS), keep original image
+                if (cropped) {
+                    finalImageUrl = cropped;
+                }
+            } catch (e) {
+                console.error("Error cropping single image", e);
             }
-        } catch (e) {
-            console.error("Error cropping single image", e);
         }
     }
 
@@ -460,6 +474,7 @@ const App: React.FC = () => {
       title: editFormTitle,
       content: editFormContent,
       imageUrl: finalImageUrl,
+      videoUrl: finalVideoUrl,
       date: editFormDate,
       rating: editFormRating,
       author: editFormAuthor,
@@ -540,6 +555,7 @@ const App: React.FC = () => {
     setEditFormTitle(newPrompt.title);
     setEditFormContent(newPrompt.content);
     setEditFormImage('');
+    setEditFormVideo('');
     setEditFormRating(newPrompt.rating || 5);
     setEditFormAuthor(newPrompt.author);
     setEditFormDate(localIso);
@@ -560,14 +576,22 @@ const App: React.FC = () => {
       setIsSaving(true);
       
       let finalImageUrl = editFormImage;
+      let finalVideoUrl = editFormVideo;
       if (imageMode === 'single' && singleCropRef.current) {
-          try {
-              const cropped = await singleCropRef.current.getResult();
-              if (cropped) {
-                  finalImageUrl = cropped;
+          const video = singleCropRef.current.getVideo();
+          if (video) {
+              finalVideoUrl = video;
+              finalImageUrl = '';
+          } else {
+              finalVideoUrl = '';
+              try {
+                  const cropped = await singleCropRef.current.getResult();
+                  if (cropped) {
+                      finalImageUrl = cropped;
+                  }
+              } catch (e) {
+                  console.error("Error cropping single image", e);
               }
-          } catch (e) {
-              console.error("Error cropping single image", e);
           }
       }
 
@@ -576,6 +600,7 @@ const App: React.FC = () => {
           title: editFormTitle,
           content: editFormContent,
           imageUrl: finalImageUrl,
+          videoUrl: finalVideoUrl,
           date: editFormDate,
           rating: editFormRating,
           author: editFormAuthor,
@@ -1223,6 +1248,8 @@ const App: React.FC = () => {
                         maxPreviewHeight={420}
                         // 未上传时仍用 16:9 作为占位框样式
                         aspectClass="aspect-video"
+                        // 单图模式允许拖拽/选择上传视频，与图片二选一
+                        allowVideo={true}
                     />
                 </div>
                )}
