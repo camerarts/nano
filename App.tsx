@@ -159,6 +159,12 @@ const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  // 灯箱里放的是图片还是视频（视频用带控制条的播放器，可放大看、有声音）
+  const [lightboxIsVideo, setLightboxIsVideo] = useState(false);
+  const openLightbox = (url: string, isVideo = false) => {
+      setLightboxIsVideo(isVideo);
+      setLightboxUrl(url);
+  };
   const [sortBy, setSortBy] = useState<'date' | 'rating'>('date');
   // 同一排序按钮二次点击反向；切换按钮时回到默认降序
   const [sortAsc, setSortAsc] = useState(false);
@@ -1106,7 +1112,7 @@ const App: React.FC = () => {
                 canEdit={!!user} 
                 onEdit={openEditModal}
                 onLike={handleLike}
-                onImageClick={setLightboxUrl}
+                onImageClick={openLightbox}
                 lang={lang}
             />
           )}
@@ -1115,7 +1121,7 @@ const App: React.FC = () => {
 
       {/* --- MODALS --- */}
 
-      <Lightbox imageUrl={lightboxUrl} onClose={() => setLightboxUrl(null)} />
+      <Lightbox mediaUrl={lightboxUrl} isVideo={lightboxIsVideo} onClose={() => setLightboxUrl(null)} />
       
       <Modal 
         isOpen={modalType === 'LOGIN'} 
@@ -1340,7 +1346,7 @@ const App: React.FC = () => {
                            src={editFormImage}
                            alt="Preview"
                            title="双击放大查看"
-                           onDoubleClick={() => setLightboxUrl(editFormImage)}
+                           onDoubleClick={() => openLightbox(editFormImage, false)}
                            className="w-full h-full object-contain cursor-zoom-in"
                         />
                         <span className="absolute top-0 left-0 bg-black text-white text-xs px-1">{t.preview}</span>

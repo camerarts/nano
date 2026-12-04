@@ -1,7 +1,7 @@
 
 import React from 'react';
 import { Prompt } from '../types';
-import { Heart, Copy, Edit2, CornerDownRight, Star, Clock, Download } from 'lucide-react';
+import { Heart, Copy, Edit2, CornerDownRight, Star, Clock, Download, Maximize2 } from 'lucide-react';
 import { NeoButton } from './ui/NeoButton';
 import { downloadImage, getImageExtension } from '../services/downloadImage';
 
@@ -10,7 +10,7 @@ interface PromptCardProps {
   canEdit: boolean;
   onEdit: (prompt: Prompt) => void;
   onLike: (id: string) => void;
-  onImageClick?: (url: string) => void;
+  onImageClick?: (url: string, isVideo?: boolean) => void;
   lang: 'zh' | 'en';
 }
 
@@ -27,6 +27,7 @@ const LABELS = {
     monthsAgo: "个月前",
     yearsAgo: "年前",
     pending: "待审核",
+    enlarge: "点击放大",
   },
   en: {
     official: "OFFICIAL",
@@ -40,6 +41,7 @@ const LABELS = {
     monthsAgo: "months ago",
     yearsAgo: "years ago",
     pending: "PENDING",
+    enlarge: "Zoom",
   }
 };
 
@@ -53,12 +55,20 @@ export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit,
     try { v.currentTime = 0; } catch { /* ignore */ }
   };
 
+  // 悬停播放：优先带声音；浏览器若因“未经用户操作”拒绝，则退回静音播放，保证画面能动
   const handleVideoEnter = () => {
     const v = videoRef.current;
     if (!v) return;
     seekToStart(v);
+    v.muted = false;
+    v.volume = 1;
     const p = v.play();
-    if (p && typeof p.catch === 'function') p.catch(() => { /* 自动播放被拦截就保持静帧 */ });
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {
+        v.muted = true;
+        void v.play().catch(() => { /* 仍然失败就保持静帧 */ });
+      });
+    }
   };
 
   const handleVideoLeave = () => {
@@ -68,12 +78,11 @@ export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit,
     seekToStart(v);
   };
 
-  // 触屏没有悬停：点一下切换播放/暂停
-  const handleVideoTap = () => {
+  // 点击视频：交给灯箱放大观看（灯箱里带控制条、有声音、可全屏）
+  const handleVideoClick = () => {
     const v = videoRef.current;
-    if (!v) return;
-    if (v.paused) handleVideoEnter();
-    else handleVideoLeave();
+    if (v) v.pause(); // 避免与灯箱里的播放重叠
+    if (onImageClick && prompt.videoUrl) onImageClick(prompt.videoUrl, true);
   };
 
   const handleCopy = () => {
@@ -165,20 +174,24 @@ export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit,
         
         {prompt.videoUrl ? (
           <div
-            className="w-full border-2 border-black overflow-hidden bg-gray-100 relative group cursor-pointer shadow-sm"
+            className="w-full border-2 border-black overflow-hidden bg-gray-100 relative group cursor-zoom-in shadow-sm"
             onMouseEnter={handleVideoEnter}
             onMouseLeave={handleVideoLeave}
-            onClick={handleVideoTap}
+            onClick={handleVideoClick}
           >
              <video
                ref={videoRef}
                src={prompt.videoUrl}
-               muted
                loop
                playsInline
                preload="metadata"
-               className="block w-full h-auto"
+               className="block w-full h-auto pointer-events-none"
              />
+             {/* 右下角提示：点击放大；悬停播放时浮出，触屏常显 */}
+             <span className="absolute bottom-2 right-2 z-10 p-1.5 bg-banana-yellow border-2 border-black shadow-neo-sm text-[10px] font-bold flex items-center gap-1 hover-reveal opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none">
+               <Maximize2 size={12} strokeWidth={3} />
+               {t.enlarge}
+             </span>
           </div>
         ) : prompt.imageUrl && (
           <div 
