@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { User as UserIcon, LogOut, Search, Plus, Sparkles, Star, Languages, Upload, Image as ImageIcon, ClipboardPaste, Loader2, ArrowUpDown, Eye, Trash2, CheckCircle, XCircle, Inbox, Bell, Wand2, Download } from 'lucide-react';
 import { Prompt, User, ModalType } from './types';
 import { downloadImage } from './services/downloadImage';
+import { ensureUploaded } from './services/uploadMedia';
 import { NeoButton } from './components/ui/NeoButton';
 import { PromptCard } from './components/PromptCard';
 import MasonryColumns from './components/MasonryColumns';
@@ -451,17 +452,28 @@ const App: React.FC = () => {
     let finalVideoUrl = editFormVideo;
     if (imageMode === 'single' && singleCropRef.current) {
         // 单图模式下，视频与图片二选一：当前裁剪框里有视频就走视频，没有就走图片裁剪结果
-        const video = singleCropRef.current.getVideo();
+        const crop = singleCropRef.current;
+        const video = crop.getVideo();
         if (video) {
-            finalVideoUrl = video;
+            // 视频先二进制直传 R2，库里只存地址（base64 走 JSON 会撑爆 Worker 内存）
+            const uploaded = await ensureUploaded(video, 'video', editingPrompt.id, crop.getVideoFile());
+            if (!uploaded) {
+                setIsSaving(false);
+                alert(lang === 'zh'
+                    ? '视频上传失败：文件可能过大或网络中断，请换一个更小的视频后重试。'
+                    : 'Video upload failed: file may be too large or the network dropped. Try a smaller video.');
+                return;
+            }
+            finalVideoUrl = uploaded;
             finalImageUrl = '';
         } else {
             finalVideoUrl = '';
             try {
-                const cropped = await singleCropRef.current.getResult();
+                const cropped = await crop.getResult();
                 // If cropped is null (e.g. tainted canvas/CORS), keep original image
                 if (cropped) {
-                    finalImageUrl = cropped;
+                    // 新裁剪图同样先直传 R2，失败则退回原来的 base64 行为
+                    finalImageUrl = (await ensureUploaded(cropped, 'image', editingPrompt.id)) || cropped;
                 }
             } catch (e) {
                 console.error("Error cropping single image", e);
@@ -515,7 +527,8 @@ const App: React.FC = () => {
             alert("Session expired. Please login again.");
             handleLogout();
         } else {
-            alert("Failed to save.");
+            const detail = await res.text().catch(() => '');
+            alert(`Failed to save. (HTTP ${res.status})${detail ? '\n' + detail.slice(0, 300) : ''}`);
         }
       }
     } catch (error) {
@@ -578,16 +591,25 @@ const App: React.FC = () => {
       let finalImageUrl = editFormImage;
       let finalVideoUrl = editFormVideo;
       if (imageMode === 'single' && singleCropRef.current) {
-          const video = singleCropRef.current.getVideo();
+          const crop = singleCropRef.current;
+          const video = crop.getVideo();
           if (video) {
-              finalVideoUrl = video;
+              const uploaded = await ensureUploaded(video, 'video', editingPrompt.id, crop.getVideoFile());
+              if (!uploaded) {
+                  setIsSaving(false);
+                  alert(lang === 'zh'
+                      ? '视频上传失败：文件可能过大或网络中断，请换一个更小的视频后重试。'
+                      : 'Video upload failed: file may be too large or the network dropped. Try a smaller video.');
+                  return;
+              }
+              finalVideoUrl = uploaded;
               finalImageUrl = '';
           } else {
               finalVideoUrl = '';
               try {
-                  const cropped = await singleCropRef.current.getResult();
+                  const cropped = await crop.getResult();
                   if (cropped) {
-                      finalImageUrl = cropped;
+                      finalImageUrl = (await ensureUploaded(cropped, 'image', editingPrompt.id)) || cropped;
                   }
               } catch (e) {
                   console.error("Error cropping single image", e);

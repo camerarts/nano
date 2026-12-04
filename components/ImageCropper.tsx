@@ -21,8 +21,10 @@ export interface ImageCropperRef {
   /** format: jpeg(默认，高质量 0.95) / png(无损，用于再合成时避免二次损失) */
   getResult: (format?: 'jpeg' | 'png') => Promise<string | null>;
   setImage: (dataUrl: string) => void;
-  /** 当前已上传的视频（data URL 或远程地址），没有则为 null */
+  /** 当前已上传的视频（本地 objectURL 或远程地址），没有则为 null */
   getVideo: () => string | null;
+  /** 用户本地选中的视频文件（用于二进制直传，避免转 base64 占内存），没有则为 null */
+  getVideoFile: () => File | null;
   setVideo: (dataUrl: string) => void;
 }
 
@@ -51,6 +53,16 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // 视频保留原始 File，预览用 objectURL：避免大视频被读成几十 MB 的 base64 字符串
+  const videoFileRef = useRef<File | null>(null);
+  const videoObjectUrlRef = useRef<string | null>(null);
+
+  const revokeVideoObjectUrl = () => {
+      if (videoObjectUrlRef.current) {
+          URL.revokeObjectURL(videoObjectUrlRef.current);
+          videoObjectUrlRef.current = null;
+      }
+  };
 
   // 导出尺寸：保留原图比例时按原图分辨率导出（不缩放）；否则沿用固定画布尺寸
   const getExportSize = () => {
@@ -123,21 +135,31 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
         handleNewImage(dataUrl);
     },
     getVideo: () => videoSrc,
+    getVideoFile: () => videoFileRef.current,
     setVideo: (dataUrl: string) => {
         handleNewVideo(dataUrl);
     }
   }));
 
+  const clearVideo = () => {
+      revokeVideoObjectUrl();
+      videoFileRef.current = null;
+      setVideoSrc(null);
+  };
+
   const handleNewImage = (src: string) => {
+      clearVideo(); // 图片与视频互斥，上传图片时清掉已有视频
       setImageSrc(src);
-      setVideoSrc(null); // 图片与视频互斥，上传图片时清掉已有视频
       setNaturalSize(null); // 等 onLoad 拿到新图的自然宽高
       setScale(1);
       setPosition({ x: 0, y: 0 });
       if (onImageChange) onImageChange(true);
   };
 
+  /** 已有地址（远程 URL 或 data URL）：不持有本地文件 */
   const handleNewVideo = (src: string) => {
+      revokeVideoObjectUrl();
+      videoFileRef.current = null;
       setVideoSrc(src);
       setImageSrc(null); // 视频与图片互斥
       setNaturalSize(null);
@@ -146,13 +168,33 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
       if (onImageChange) onImageChange(true);
   };
 
+  /** 用户本地选中的视频：保留 File 直传 R2，预览用 objectURL（不转 base64） */
+  const handleNewVideoFile = (file: File) => {
+      const MAX_MB = 100;
+      if (file.size > MAX_MB * 1024 * 1024) {
+          alert(`视频 ${(file.size / 1048576).toFixed(0)}MB，超过 ${MAX_MB}MB 上限，请压缩后重试。\nVideo is larger than ${MAX_MB}MB, please compress it first.`);
+          return;
+      }
+      revokeVideoObjectUrl();
+      const objectUrl = URL.createObjectURL(file);
+      videoObjectUrlRef.current = objectUrl;
+      videoFileRef.current = file;
+      setVideoSrc(objectUrl);
+      setImageSrc(null);
+      setNaturalSize(null);
+      setScale(1);
+      setPosition({ x: 0, y: 0 });
+      if (onImageChange) onImageChange(true);
+  };
+
+  // 卸载时释放 objectURL
+  useEffect(() => () => revokeVideoObjectUrl(), []);
+
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (allowVideo && file.type.startsWith('video/')) {
-      const reader = new FileReader();
-      reader.onload = (evt) => handleNewVideo(evt.target?.result as string);
-      reader.readAsDataURL(file);
+      handleNewVideoFile(file);
       return;
     }
     if (file.type.startsWith('image/')) {
@@ -160,6 +202,8 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
       reader.onload = (evt) => handleNewImage(evt.target?.result as string);
       reader.readAsDataURL(file);
     }
+    // 允许重复选择同一个文件
+    e.target.value = '';
   };
 
   // --- Drag & Drop ---
@@ -216,9 +260,7 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
     if (allowVideo) {
       const videoFile = files.find(f => f.type.startsWith('video/'));
       if (videoFile) {
-        const reader = new FileReader();
-        reader.onload = (evt) => handleNewVideo(evt.target?.result as string);
-        reader.readAsDataURL(videoFile);
+        handleNewVideoFile(videoFile);
         return;
       }
     }
@@ -366,7 +408,7 @@ export const ImageCropper = forwardRef<ImageCropperRef, ImageCropperProps>(({
             <span className={`text-[10px] font-bold uppercase ${isActive ? 'text-black' : 'text-gray-500'}`}>{label}</span>
             {(imageSrc || videoSrc) && (
                 <button 
-                  onClick={(e) => { e.stopPropagation(); setImageSrc(null); setVideoSrc(null); setNaturalSize(null); if (onImageChange) onImageChange(false); }}
+                  onClick={(e) => { e.stopPropagation(); setImageSrc(null); clearVideo(); setNaturalSize(null); if (onImageChange) onImageChange(false); }}
                   className="text-xs flex items-center gap-1 text-red-500 hover:text-white hover:bg-red-500 px-1 rounded"
                 >
                     <X size={12}/>
