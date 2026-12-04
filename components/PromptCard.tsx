@@ -48,20 +48,32 @@ export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit,
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const t = LABELS[lang];
 
+  // 元数据还没加载完成时设置 currentTime 可能抛错，统一兜住，不影响播放
+  const seekToStart = (v: HTMLVideoElement) => {
+    try { v.currentTime = 0; } catch { /* ignore */ }
+  };
+
   const handleVideoEnter = () => {
     const v = videoRef.current;
-    if (v) {
-      v.currentTime = 0;
-      void v.play().catch(() => {});
-    }
+    if (!v) return;
+    seekToStart(v);
+    const p = v.play();
+    if (p && typeof p.catch === 'function') p.catch(() => { /* 自动播放被拦截就保持静帧 */ });
   };
 
   const handleVideoLeave = () => {
     const v = videoRef.current;
-    if (v) {
-      v.pause();
-      v.currentTime = 0;
-    }
+    if (!v) return;
+    v.pause();
+    seekToStart(v);
+  };
+
+  // 触屏没有悬停：点一下切换播放/暂停
+  const handleVideoTap = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) handleVideoEnter();
+    else handleVideoLeave();
   };
 
   const handleCopy = () => {
@@ -156,6 +168,7 @@ export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit,
             className="w-full border-2 border-black overflow-hidden bg-gray-100 relative group cursor-pointer shadow-sm"
             onMouseEnter={handleVideoEnter}
             onMouseLeave={handleVideoLeave}
+            onClick={handleVideoTap}
           >
              <video
                ref={videoRef}
