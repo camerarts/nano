@@ -130,37 +130,38 @@ export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit,
   return (
     <div className={`bg-white border-2 border-black shadow-neo flex flex-col hover:-translate-y-1 motion-lift transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] relative group ${isPending ? 'opacity-75 bg-gray-50 border-dashed' : ''}`}>
       
-      {/* 标题行：名称在左，时间紧邻评级左侧，评级固定在最右侧 */}
-      <div className="p-2 md:p-3 border-b-2 border-black flex items-center justify-between gap-2 bg-gray-50 min-h-[44px] md:min-h-[60px]">
-        <h3 className="font-bold text-xs md:text-xl leading-tight line-clamp-2 md:line-clamp-none flex-1 min-w-0">{prompt.title}</h3>
+      {/* 标题独占整行，最多两行；时间/标记/评级统一放到第二行，标题可用宽度翻倍 */}
+      <div className="p-2 md:p-3 border-b-2 border-black bg-gray-50">
+        <h3 className="font-bold text-xs md:text-xl leading-[1.25] line-clamp-2 break-words">{prompt.title}</h3>
 
-        <div className="flex items-center gap-1.5 md:gap-2 shrink-0">
-          {/* 待审核 / 官方标记放在时间与评级之前，保证评级始终最靠右 */}
-          {isPending && (
-             <span className="bg-yellow-300 text-black text-[8px] md:text-[10px] px-1 md:px-2 py-0.5 border-2 border-black font-bold flex items-center gap-1">
-                <Clock size={10} /> {t.pending}
-             </span>
-          )}
-          {prompt.isOfficial && (
-            <span className="bg-neo-red text-white text-[8px] md:text-[10px] px-1 md:px-2 py-0.5 border-2 border-black font-bold rotate-[2deg] shadow-[1px_1px_0px_rgba(0,0,0,1)] md:shadow-[2px_2px_0px_rgba(0,0,0,1)] select-none">
-              {t.official}
+        <div className="mt-1.5 md:mt-2 flex items-center justify-between gap-2">
+          {/* 左侧：待审核 / 官方标记 + 更新时间 */}
+          <div className="flex items-center gap-1 md:gap-2 min-w-0">
+            {isPending && (
+               <span className="bg-yellow-300 text-black text-[8px] md:text-[10px] px-1 md:px-2 py-0.5 border-2 border-black font-bold flex items-center gap-1 shrink-0">
+                  <Clock size={10} /> {t.pending}
+               </span>
+            )}
+            {prompt.isOfficial && (
+              <span className="bg-neo-red text-white text-[8px] md:text-[10px] px-1 md:px-2 py-0.5 border-2 border-black font-bold rotate-[2deg] shadow-[1px_1px_0px_rgba(0,0,0,1)] md:shadow-[2px_2px_0px_rgba(0,0,0,1)] select-none shrink-0">
+                {t.official}
+              </span>
+            )}
+            <span
+              className="text-[10px] md:text-xs font-bold text-gray-600 cursor-help truncate"
+              title={getFullDate(prompt.date)}
+            >
+              {getRelativeTime(prompt.date)}
             </span>
-          )}
-          {/* 更新时间（原本在左上角）移到评级左侧 */}
-          <span
-            className="text-[10px] md:text-xs font-bold text-gray-600 cursor-help whitespace-nowrap"
-            title={getFullDate(prompt.date)}
-          >
-            {getRelativeTime(prompt.date)}
-          </span>
+          </div>
 
-          {/* Rating Sticker - Responsive Size */}
+          {/* 右侧：星级贴纸（缩小到 12px，去掉夸张旋转，避免抢标题） */}
           {rating > 0 && !isPending && (
-            <div className="flex items-center gap-0.5 md:gap-1 bg-banana-yellow border-2 border-black px-1 py-0.5 md:px-2 md:py-1.5 shadow-[2px_2px_0px_rgba(0,0,0,1)] md:shadow-[4px_4px_0px_rgba(0,0,0,1)] rotate-[-3deg] select-none transform hover:scale-110 transition-transform duration-200 cursor-default">
+            <div className="flex items-center gap-px md:gap-0.5 shrink-0 bg-banana-yellow border-2 border-black px-1 py-0.5 shadow-[2px_2px_0px_rgba(0,0,0,1)] rotate-[-2deg] select-none transform hover:scale-105 transition-transform duration-200 cursor-default">
               {[...Array(5)].map((_, i) => (
                 <Star 
                   key={i} 
-                  className={`w-2.5 h-2.5 md:w-4 md:h-4 ${i < rating ? "fill-black text-black" : "fill-transparent text-black/20"}`}
+                  className={`w-2.5 h-2.5 md:w-3 md:h-3 ${i < rating ? "fill-black text-black" : "fill-transparent text-black/20"}`}
                   strokeWidth={2.5}
                 />
               ))}
