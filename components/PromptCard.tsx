@@ -14,11 +14,62 @@ interface PromptCardProps {
   lang: 'zh' | 'en';
 }
 
+/** 复制提示词：Clipboard API 不可用时退回传统选区复制，全程不向外抛异常 */
+const copyTextSafely = async (text: string): Promise<boolean> => {
+  const clipboard = navigator.clipboard;
+  if (clipboard && typeof clipboard.writeText === 'function') {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        clipboard.writeText(text),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('clipboard timeout')), 1500);
+        })
+      ]);
+      return true;
+    } catch {
+      // 权限被拒 / 非安全上下文 / 浏览器卡住，降级到传统复制
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    ta.style.opacity = '0';
+    const prevFocus = document.activeElement as HTMLElement | null;
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, ta.value.length);
+    // 直接在 copy 事件里写入文本，避免选区失效时复制到空内容
+    const onCopy = (e: ClipboardEvent) => {
+      e.clipboardData?.setData('text/plain', text);
+      e.preventDefault();
+    };
+    document.addEventListener('copy', onCopy);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } finally {
+      document.removeEventListener('copy', onCopy);
+      document.body.removeChild(ta);
+      if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus();
+    }
+    return ok;
+  } catch {
+    return false;
+  }
+};
+
 const LABELS = {
   zh: {
     official: "官方",
     copy: "复制",
     copied: "已复制!",
+    copyFailed: "复制失败",
     download: "下载图片",
     justNow: "刚刚",
     minsAgo: "分钟前",
@@ -33,6 +84,7 @@ const LABELS = {
     official: "OFFICIAL",
     copy: "COPY",
     copied: "COPIED!",
+    copyFailed: "FAILED",
     download: "Download image",
     justNow: "Just now",
     minsAgo: "mins ago",
@@ -46,9 +98,14 @@ const LABELS = {
 };
 
 export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit, onLike, onImageClick, lang }) => {
-  const [copied, setCopied] = React.useState(false);
+  const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
+  const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const t = LABELS[lang];
+
+  React.useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
 
   // 元数据还没加载完成时设置 currentTime 可能抛错，统一兜住，不影响播放
   const seekToStart = (v: HTMLVideoElement) => {
@@ -85,10 +142,11 @@ export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit,
     if (onImageClick && prompt.videoUrl) onImageClick(prompt.videoUrl, true);
   };
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(prompt.content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    const ok = await copyTextSafely(String(prompt.content ?? ''));
+    setCopyState(ok ? 'copied' : 'failed');
+    copyTimerRef.current = setTimeout(() => setCopyState('idle'), 2000);
   };
 
   // Helper to format full date for tooltip
@@ -235,8 +293,8 @@ export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit,
 
       {/* Footer Actions */}
       <div className="p-2 md:p-3 border-t-2 border-black bg-white flex justify-between items-center gap-2">
-         <NeoButton variant="dark" size="sm" onClick={handleCopy} className="flex items-center gap-1 flex-1 justify-center text-[10px] md:text-sm px-1 py-1 h-8 md:h-auto">
-            {copied ? t.copied : <><Copy className="w-3 h-3 md:w-4 md:h-4" /> {t.copy}</>}
+         <NeoButton type="button" variant="dark" size="sm" onClick={handleCopy} className="flex items-center gap-1 flex-1 justify-center text-[10px] md:text-sm px-1 py-1 h-8 md:h-auto">
+            {copyState === 'copied' ? t.copied : copyState === 'failed' ? t.copyFailed : <><Copy className="w-3 h-3 md:w-4 md:h-4" /> {t.copy}</>}
          </NeoButton>
          
          <div className="flex gap-2">
