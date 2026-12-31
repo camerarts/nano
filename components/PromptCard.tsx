@@ -100,12 +100,21 @@ const LABELS = {
 export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit, onLike, onImageClick, lang }) => {
   const [copyState, setCopyState] = React.useState<'idle' | 'copied' | 'failed'>('idle');
   const copyTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyLabelRef = React.useRef<HTMLSpanElement>(null);
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const t = LABELS[lang];
 
   React.useEffect(() => () => {
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
   }, []);
+
+  // 浏览器翻译插件可能改写按钮内的文本节点，导致 React 更新文案失效；这里直接校正显示文本
+  React.useEffect(() => {
+    const el = copyLabelRef.current;
+    if (!el) return;
+    const expected = copyState === 'copied' ? t.copied : copyState === 'failed' ? t.copyFailed : t.copy;
+    if (el.textContent !== expected) el.textContent = expected;
+  }, [copyState, lang]);
 
   // 元数据还没加载完成时设置 currentTime 可能抛错，统一兜住，不影响播放
   const seekToStart = (v: HTMLVideoElement) => {
@@ -293,8 +302,10 @@ export const PromptCard: React.FC<PromptCardProps> = ({ prompt, canEdit, onEdit,
 
       {/* Footer Actions */}
       <div className="p-2 md:p-3 border-t-2 border-black bg-white flex justify-between items-center gap-2">
+         {/* 结构保持稳定：图标常驻、文案只更新同一个文本节点，避免被翻译插件改写 DOM 后 React 删节点报错 */}
          <NeoButton type="button" variant="dark" size="sm" onClick={handleCopy} className="flex items-center gap-1 flex-1 justify-center text-[10px] md:text-sm px-1 py-1 h-8 md:h-auto">
-            {copyState === 'copied' ? t.copied : copyState === 'failed' ? t.copyFailed : <><Copy className="w-3 h-3 md:w-4 md:h-4" /> {t.copy}</>}
+            <Copy className="w-3 h-3 md:w-4 md:h-4 shrink-0" />
+            <span ref={copyLabelRef} className="truncate">{copyState === 'copied' ? t.copied : copyState === 'failed' ? t.copyFailed : t.copy}</span>
          </NeoButton>
          
          <div className="flex gap-2">
